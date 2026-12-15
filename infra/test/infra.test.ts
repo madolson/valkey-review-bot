@@ -203,7 +203,7 @@ describe('reviewer role', () => {
     ]);
     expect(env).toMatchObject({
       BEDROCK_MODEL_ID: 'us.anthropic.claude-fable-5-2',
-      FALLBACK_MODEL_ID: 'openai.gpt-6.1-sol',
+      FALLBACK_MODEL_ID: 'openai.gpt-6.3-astra',
       REASONING_EFFORT: 'high',
       MANTLE_REGION: 'us-east-1',
       GITHUB_APP_ID: '123456',
@@ -285,7 +285,7 @@ describe('curator role', () => {
   test('runtime environment carries the curator settings', () => {
     expect(runtimeEnv(s.template(s.stacks.curator))).toMatchObject({
       BEDROCK_MODEL_ID: 'us.anthropic.claude-fable-5-2',
-      FALLBACK_MODEL_ID: 'openai.gpt-6.1-sol',
+      FALLBACK_MODEL_ID: 'openai.gpt-6.3-astra',
       REASONING_EFFORT: 'medium',
       FALLBACK_REASONING_EFFORT: 'high',
       MANTLE_REGION: 'us-east-1',
@@ -962,7 +962,7 @@ describe('model grants', () => {
     const stack = new cdk.Stack(app, 'GovStack', { env: { account: ACCOUNT, region: 'us-gov-west-1' } });
     expect(bedrockModelArns(stack, 'anthropic.claude-haiku-4-5-20251001-v1:0', []))
       .toEqual(['arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0']);
-    const mantle = modelAccessStatements(stack, ['openai.gpt-6.1-sol'], { profileRegions: [], mantleGrantRegions: ['us-gov-west-1'] })
+    const mantle = modelAccessStatements(stack, ['openai.gpt-6.3-astra'], { profileRegions: [], mantleGrantRegions: ['us-gov-west-1'] })
       .map((st) => st.toStatementJson());
     expect(mantle.map((st) => st.Sid)).toEqual(['BedrockMantleBearerToken', 'BedrockMantleInference']);
     expect(mantle[1].Resource).toBe(`arn:aws-us-gov:bedrock-mantle:us-gov-west-1:${ACCOUNT}:project/default`);

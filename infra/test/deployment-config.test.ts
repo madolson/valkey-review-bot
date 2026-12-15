@@ -36,9 +36,9 @@ describe('defaults', () => {
     const config = parseDeploymentConfig(fixture());
     expect(config.aws.bootstrapQualifier).toBe('hnb659fds');
     expect(config.models).toEqual({
-      reviewer: { primary: 'us.anthropic.claude-fable-5-2', fallback: 'openai.gpt-6.1-sol', effort: 'high' },
-      curator: { primary: 'us.anthropic.claude-fable-5-2', fallback: 'openai.gpt-6.1-sol', effort: 'medium', fallbackEffort: 'high' },
-      summarizer: { primary: 'us.anthropic.claude-haiku-5-5', fallback: 'openai.gpt-6.1-sol' },
+      reviewer: { primary: 'us.anthropic.claude-fable-5-2', fallback: 'openai.gpt-6.3-astra', effort: 'high' },
+      curator: { primary: 'us.anthropic.claude-fable-5-2', fallback: 'openai.gpt-6.3-astra', effort: 'medium', fallbackEffort: 'high' },
+      summarizer: { primary: 'us.anthropic.claude-haiku-5-5', fallback: 'openai.gpt-6.3-astra' },
       safetyGate: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
       profileRegions: ['us-east-1', 'us-east-2', 'us-west-2'],
       mantleRegion: 'us-east-1',
@@ -373,7 +373,7 @@ describe('models', () => {
   });
 
   test('the safety gate must be a Bedrock model', () => {
-    expect(problems(withChange((raw) => { raw.models = { safetyGate: 'openai.gpt-6.1-sol' }; })))
+    expect(problems(withChange((raw) => { raw.models = { safetyGate: 'openai.gpt-6.3-astra' }; })))
       .toContain('models.safetyGate must be a Bedrock model');
   });
 
