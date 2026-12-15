@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: agent-sh/agnix@8687cc693810dcb551a32f236b91148e8cda3240 # v0.63.0
         with:
-          version: 'v0.57.0'
+          version: 'v0.63.0'
 
   secret-scan:
     name: Secret scan (scrump)

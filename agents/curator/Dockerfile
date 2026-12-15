@@ -5,7 +5,7 @@
 # upstream into a fresh directory under /tmp/skill-check and deletes it
 # afterwards. The base image is pinned by digest.
 
-FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:86f07bc9c5dce4578cf37e5a418b7bfc7f817cda25cde66e2b66e95ed86c4567 AS build
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS build
 
 ENV NODE_ENV=development
 
@@ -33,7 +33,7 @@ RUN npx tsc --noEmit && npx tsc -p tsconfig.json
 # uses openai 7. npm ci installs the lockfile as it is.
 RUN npm ci --omit=dev --no-audit --no-fund
 
-FROM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:86f07bc9c5dce4578cf37e5a418b7bfc7f817cda25cde66e2b66e95ed86c4567 AS runtime
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS runtime
 
 ENV NODE_ENV=production
 
