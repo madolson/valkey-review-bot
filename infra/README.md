@@ -9,7 +9,7 @@ secret names.
 
 | Stack | Contents |
 | --- | --- |
-| `ValkeyReviewerSubstrate` | KMS key, prompt and skill bucket, reference to the GitHub App secret, one token broker Lambda per reviewer, the skills-repo token broker Lambda when `skillsRepo` is set, run heartbeat table |
+| `ValkeyReviewerSubstrate` | KMS key, prompt and skill bucket, reference to the GitHub App secret, one token broker Lambda per reviewer, the skills-repo token broker Lambda when `skillsRepo` is set, the ready-label Lambda when a route sets `readyLabel`, run heartbeat table |
 | `ValkeyReviewAgent`, `ValkeyGlideReviewAgent`, `ValkeyReviewBotReviewAgent`, `ValkeyAdminReviewAgent` | One reviewer each: AgentCore runtime, its execution role, its concerns table, prompt and skill upload |
 | `ValkeyReviewerCurator` | Curator runtime and its execution role, and the upload of `prompt.md`, `skill.md` and `skill-check.md` under `curator/` |
 | `ValkeyReviewWebhook` | HTTP API with a Lambda authorizer, receiver Lambda, idempotency table, thread resolver Lambda, one queue and worker per route, the curator queue and worker, dead-letter queues |
@@ -27,6 +27,7 @@ Each runtime has its own role:
   - get, put and update any item in the shared heartbeat table;
   - invoke its own token broker, and the thread resolver, which resolves
     the App's threads only on the pull request the run's grant names;
+  - invoke the ready-label Lambda when configured;
   - write its own runtime log groups
     (`/aws/bedrock-agentcore/runtimes/<runtime name>-*`, for example
     `valkey_review_runtime-*`);
@@ -105,6 +106,9 @@ permissions are granted only when an `openai.*` model is configured.
    The pull requests that propose edits to the reviewers' skill files need
    an App with Contents on the bot's repository: this App by default, or a
    dedicated one; see [The skills-repo App](#the-skills-repo-app).
+   If a route sets `readyLabel`, create the label in that repository.
+   Clearing `readyLabel` later is the two-step deploy under
+   [Rolling back](#rolling-back).
 4. Store the App credentials in Secrets Manager, in the target account and
    region, under the name you set in `github.appSecretName`. The secret is a
    JSON object:
@@ -239,6 +243,7 @@ reviewer. The token broker issues tokens only for these repositories.
 | `skipDrafts` | `false` | Draft pull requests are not reviewed when opened, pushed to or moved to a new base; the review runs when the draft is marked ready. |
 | `mentionOnly` | `false` | No automatic reviews, on open, reopen, new commits or a new base. Reviews run only when a maintainer tags the bot. |
 | `authorAllowlist` | `[]` | When not empty, only pull requests by these logins get automatic reviews. |
+| `readyLabel` | empty | GitHub label this route projects readiness onto (1–50 characters, no CR/LF, not whitespace-only). Empty turns the feature off, as a two-step deploy (see [Rolling back](#rolling-back)). An open, non-draft PR gets the label when the bot records `ready_for_human_review` for a fully reviewed head SHA and target branch that still match the PR. A `needs_work` verdict removes it. Older state comments can qualify on the next review. Create the label in the repository before enabling it. |
 
 ### `curatorOnlyRoutes`
 
@@ -481,23 +486,34 @@ Then roll out the skill lifecycle in report mode
 ### Rolling back
 
 A straight `npx cdk deploy --all` of an earlier version fails at its first
-stack. This version adds two cross-stack imports: `ValkeyReviewerDecay`
-imports the curator queue from `ValkeyReviewWebhook`, and, with
-`skillsRepo` set, `ValkeyReviewerCurator` imports the skills-repo broker
-from `ValkeyReviewerSubstrate`. An earlier version deploys the substrate
-and webhook stacks first, and CloudFormation refuses to delete an export
-that another stack still imports. From a checkout of the earlier version:
+stack. This version adds cross-stack imports: `ValkeyReviewerDecay`
+imports the curator queue from `ValkeyReviewWebhook`, with `skillsRepo`
+set `ValkeyReviewerCurator` imports the skills-repo broker from
+`ValkeyReviewerSubstrate`, and with `readyLabel` set the webhook and all four
+reviewer stacks import ReadyLabelFn from
+`ValkeyReviewerSubstrate`. An earlier version deploys the substrate and
+webhook stacks first, and CloudFormation refuses to delete an export that
+another stack still imports. From a checkout of the earlier version:
 
 1. Remove from `deploy.config.json` the keys that version does not know,
    since its parser rejects unknown keys: `skillLifecycle`, `skillsRepo`,
-   `maxAutomaticReviewsPerPr`, `pushReviewDelaySeconds` and
-   `decay.graduatedHalfLifeDays`.
-2. Deploy the two importing stacks first, which drops the imports, then
+   `maxAutomaticReviewsPerPr`, `pushReviewDelaySeconds`,
+   `decay.graduatedHalfLifeDays` and `readyLabel`.
+2. Deploy the importing stacks first, which drops the imports, then
    the rest:
    ```sh
-   npx cdk deploy ValkeyReviewerDecay ValkeyReviewerCurator --exclusively
+   npx cdk deploy ValkeyReviewerDecay ValkeyReviewerCurator ValkeyReviewWebhook ValkeyReviewAgent ValkeyGlideReviewAgent ValkeyReviewBotReviewAgent ValkeyAdminReviewAgent --exclusively
    npx cdk deploy --all
    ```
+
+Clearing `readyLabel` on a deployment that already has the function is
+the same shape as removing `skillsRepo`. The webhook and four reviewer stacks
+import ReadyLabelFn. Deploy those stacks with `--exclusively` first, then `--all`:
+
+```sh
+npx cdk deploy ValkeyReviewWebhook ValkeyReviewAgent ValkeyGlideReviewAgent ValkeyReviewBotReviewAgent ValkeyAdminReviewAgent --exclusively
+npx cdk deploy --all
+```
 
 The earlier decay job decays every concern record on `decay.halfLifeDays`
 and deletes it below the floor, graduated records and tombstones included.
@@ -727,6 +743,8 @@ runtimes' tokens for `pull_requests: write` and `metadata: read`. So the
 reviewer runtimes never get Contents permission. The token with Contents
 the thread resolver mints, to resolve the bot's review threads, stays inside
 the resolver.
+The optional ready-label Lambda requests `pull_requests: write` and
+`metadata: read` and keeps its token inside the function.
 
 The commits are made with the broker's token, so GitHub authors them as
 the App's bot user. Their `Signed-off-by` line is `skillsRepo.signOff`, or
@@ -866,6 +884,12 @@ limits, which are in the code named below:
 - Receiver: 10 reserved concurrent executions. Reserving concurrency needs
   enough unreserved account concurrency; a new account with a low Lambda
   quota may need an increase first.
+- Ready-label Lambda: 1 reserved concurrent execution when a route sets
+  `readyLabel`. Async Event invokes that arrive while it is busy are
+  throttled and retried. It shares the same unreserved pool as the receiver.
+  Invokes that still fail after Lambda's retries land on its dead-letter
+  queue. Alarm on `ApproximateNumberOfMessagesVisible` above 0 for that
+  queue, as for the other dead-letter queues.
 - HTTP API: 20 requests per second, burst 40. GitHub does not retry a
   throttled delivery by itself; you can redeliver it from the App's
   advanced settings.

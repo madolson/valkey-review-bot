@@ -10,6 +10,7 @@ The Lambda functions between GitHub and the AgentCore runtimes.
 | `src/token-broker.ts` | Gives a reviewer runtime a short-lived installation token for the one repository it reviews. The checks are in `src/broker.ts`. |
 | `src/thread-resolver.ts` | Resolves a review run's own fixed review threads, on the pull request the run's grant names. The checks are in `src/resolver.ts`. |
 | `src/skills-repo-broker.ts` | Gives the curator a short-lived token for the bot's own repository, to open pull requests that propose edits to the reviewers' skill files. Deployed only when `skillsRepo` is configured. |
+| `src/ready-label-broker.ts` | Projects this App's review readiness onto one configured PR label. Mints `pull_requests: write` itself and never returns a token. Deployed only when a route sets `readyLabel`. |
 
 `infra/lib/webhook-stack.ts` and `infra/lib/substrate-stack.ts` deploy them
 and set the environment below.
@@ -102,7 +103,8 @@ redelivered from the App's advanced settings.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `REVIEW_ROUTE_MAP_JSON` | required | Review routes keyed by repository full name: `{ routeId, queueUrl, reviewerId, authorAllowlist?, mentionOnly?, skipDrafts?, threadReplyReview? }`. |
+| `REVIEW_ROUTE_MAP_JSON` | required | Review routes keyed by repository full name: `{ routeId, queueUrl, reviewerId, authorAllowlist?, mentionOnly?, skipDrafts?, threadReplyReview?, readyLabel? }`. |
+| `READY_LABEL_FUNCTION` | none | Optional Lambda for routes with a configured `readyLabel`. Before routing, the receiver requests an asynchronous check on pushes, retargets, closes, reopens, conversions to draft or ready for review, and edits or deletions of this App's PR issue comments. A failed invoke is logged and routing continues. |
 | `CURATOR_ROUTE_MAP_JSON` | `{}` | Repositories whose feedback reaches the curator, keyed by full name: `{ reviewerId }`. |
 | `CURATOR_QUEUE_URL` | empty | Curator queue. Empty means feedback is not forwarded. |
 | `IDEMPOTENCY_TABLE` | required | DynamoDB table keyed by `key`, with TTL attribute `ttl`. Holds delivery keys (24 hours), the daily review counters `budget#ROUTEID#YYYY-MM-DD` (UTC, 3 days), the round counters `autoreviews#owner/name#pr` (180 days from the latest automatic review), the pending markers `pending#owner/name#pr` (an hour after the queue delay) and the review workers' resolve grants `resolve#<hash>` (two hours). |
@@ -227,6 +229,34 @@ request fails, the resolver returns `{ error }`, and the threads stay open.
 | --- | --- |
 | `GITHUB_SECRET_ARN` | Secrets Manager secret with `app_id` and `private_key`. |
 | `IDEMPOTENCY_TABLE` | The receiver's table, where the review workers write the grants. |
+
+## Ready-label Lambda
+
+Created only when at least one route sets `readyLabel`. Reviewer runtimes
+invoke it after a successful state-comment write, and the receiver invokes
+it on the events above. A request is `{ installation_id, repo, pr_number }`.
+The function refuses it unless `repo` is in `ALLOWED_REPOS_JSON` and GitHub,
+asked as the App, reports `installation_id` as the App's installation on
+that repository, owned by `owner`. It then mints a token with
+`pull_requests: write` and `metadata: read` and reads the PR and the App's
+sticky state comment. An open, non-draft PR gets the configured label
+when the comment's final heads line records `ready_for_human_review` and
+a full review of the exact current head and target branch. A `needs_work`
+verdict, an outdated review, or a missing state comment removes the label.
+Older state comments can qualify on their next rewrite.
+
+The token stays in the Lambda. If GitHub refuses to create the configured
+label, the function logs `missing-label`. Validation refusals return
+`{ error }`. Operational failures reject the asynchronous invocation so
+Lambda can retry it. Exhausted retries go to the dead-letter queue.
+
+| Variable | Meaning |
+| --- | --- |
+| `GITHUB_SECRET_ARN` | Secrets Manager secret with `private_key`. |
+| `GITHUB_APP_ID` | The App ID. |
+| `BOT_LOGIN` | The App's bot login, used to identify its state comment. |
+| `ALLOWED_REPOS_JSON` | JSON array of repositories a label may be written on. |
+| `READY_LABEL_BY_REPO_JSON` | JSON object mapping `owner/name` to the label name. |
 
 ## Skills-repo token broker
 

@@ -111,6 +111,7 @@ test('the comment ends with the heads it was written for, which only that last l
   // The same text in the summary, or anywhere but the last line, is not the heads line.
   const planted = `<!-- valkey-reviewer:heads {"head":"${OLD}","base":"unstable","full_review":"${OLD}","full_review_base":"unstable"} -->`;
   const withPlant = renderReviewState(state({ summary: `Done.\n${planted}` }), { head: HEAD, base: 'unstable', fullReview: null, fullReviewBase: null });
+  assert.equal(withPlant.split('<!-- valkey-reviewer:heads ').length, 2, 'the runtime writes the only heads marker');
   assert.equal(parseReviewHeads(withPlant).fullReview, null);
   assert.equal(parseReviewHeads(`${withPlant}\nedited by hand`), null);
 

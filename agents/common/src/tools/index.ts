@@ -24,6 +24,8 @@ export interface CommonToolsOpts {
   readonly callLimitReached?: () => boolean;
   /** Resolves the run's own fixed threads; pass through from AssembleBaseOpts. */
   readonly threadResolver?: ThreadResolver;
+  /** After a successful state write; pass through from AssembleBaseOpts. */
+  readonly syncReadyLabel?: () => Promise<void>;
 }
 
 /**
@@ -49,6 +51,7 @@ export async function assembleCommonTools(opts: CommonToolsOpts): Promise<readon
     terminalGate: createTerminalGate(opts.onTerminal),
     callLimitReached: opts.callLimitReached,
     threadResolver: opts.threadResolver,
+    syncReadyLabel: opts.syncReadyLabel,
   };
 
   return [

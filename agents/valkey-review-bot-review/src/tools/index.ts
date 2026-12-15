@@ -30,6 +30,7 @@ export async function assembleTools(opts: AssembleBaseOpts): Promise<readonly un
     onTerminal: opts.onTerminal,
     callLimitReached: opts.callLimitReached,
     threadResolver: opts.threadResolver,
+    syncReadyLabel: opts.syncReadyLabel,
   });
   return common.filter((t) => !isLspTool(t));
 }

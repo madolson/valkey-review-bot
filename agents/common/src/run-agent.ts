@@ -4,7 +4,7 @@ import { Agent, AfterToolCallEvent, BeforeModelCallEvent, type AgentStreamEvent,
 import type { Octokit } from '@octokit/rest';
 
 import { loadEnv, loadAssets, type AgentEnv } from './config.js';
-import { createOctokit, createTokenSource, type TokenSource } from './github-auth.js';
+import { createOctokit, createReadyLabelInvoker, createTokenSource, type TokenSource } from './github-auth.js';
 import { createThreadResolver, type ThreadResolver } from './thread-resolver.js';
 import { createHeartbeat } from './heartbeat.js';
 import { prepareWorkspace, renderPrOverview, type PrContext } from './workspace.js';
@@ -48,6 +48,8 @@ export interface AssembleBaseOpts {
    * threads. Absent when the queue worker gave the run no grant.
    */
   readonly threadResolver?: ThreadResolver;
+  /** After a successful state write; pass through to assembleCommonTools. */
+  readonly syncReadyLabel?: () => Promise<void>;
 }
 
 export type AssembleTools = (opts: AssembleBaseOpts) => Promise<readonly unknown[]>;
@@ -104,6 +106,8 @@ export interface RunDeps {
   readonly prepareWorkspace: typeof prepareWorkspace;
   readonly loadGraduatedSkills: typeof loadGraduatedSkills;
   readonly createStatusComment: typeof createStatusComment;
+  /** Builds the fire-and-forget ready-label invoke. Tests replace it. */
+  readonly createReadyLabelInvoker: typeof createReadyLabelInvoker;
 }
 
 function createModel(env: AgentEnv, modelId: string): Model {
@@ -121,6 +125,7 @@ const DEFAULT_DEPS: RunDeps = {
   prepareWorkspace,
   loadGraduatedSkills,
   createStatusComment,
+  createReadyLabelInvoker,
 };
 
 export interface ReviewHandlerOpts {
@@ -316,6 +321,15 @@ export function createReviewHandler(opts: ReviewHandlerOpts): (payload: Payload)
       }
 
       yield { event: 'status', data: { phase: 'tools' } };
+      const syncReadyLabel = env.readyLabelFunction
+        ? deps.createReadyLabelInvoker({
+            functionName: env.readyLabelFunction,
+            region: env.region,
+            installationId: payload.installation_id,
+            repo: payload.repo,
+            prNumber: payload.pr_number,
+          })
+        : undefined;
       const tools = await assembleTools({
         ctx,
         octokit,
@@ -326,6 +340,7 @@ export function createReviewHandler(opts: ReviewHandlerOpts): (payload: Payload)
         onTerminal,
         callLimitReached: () => limitReached,
         ...(threadResolver ? { threadResolver } : {}),
+        syncReadyLabel,
       });
       if (!isTerminalCallbackWired(onTerminal)) {
         throw new Error('assembleTools did not pass onTerminal to assembleCommonTools, so the run could not tell when the review is done');

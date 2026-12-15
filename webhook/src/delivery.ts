@@ -32,6 +32,8 @@ import { releaseQuietly, type DeliveryStore } from './store.js';
  *      Everything else, and a thread reply even when it also starts a
  *      re-review, is checked as maintainer feedback and sent to the
  *      curator queue.
+ *   4. Before routing, request a ready-label check when the PR changes
+ *      head, base, draft or open state, or an App comment is edited or deleted.
  *
  * Status codes: 401 for a bad signature, 400 for a payload this code
  * cannot use, 500 when the work could not be queued. GitHub does not
@@ -64,6 +66,15 @@ export interface DeliveryDeps {
   /** A GitHub client authenticated as the installation. */
   readonly github: (installationId: number) => Promise<GitHubApi>;
   readonly approveInstruction: (instruction: string) => Promise<Verdict>;
+  /**
+   * Reconcile the ready-for-human-review label. Fire-and-forget: a
+   * failure is logged and never fails the delivery.
+   */
+  readonly syncReadyLabel?: (args: {
+    readonly installationId: number;
+    readonly repo: string;
+    readonly prNumber: number;
+  }) => Promise<void>;
   readonly log?: (line: string) => void;
 }
 
@@ -78,6 +89,10 @@ interface Target {
 }
 
 const FEEDBACK_EVENTS: ReadonlySet<string> = new Set(['issue_comment', 'pull_request_review_comment', 'pull_request_review']);
+/** PR lifecycle changes that can invalidate or restore the recorded verdict. */
+const READY_LABEL_PULL_ACTIONS: ReadonlySet<string> = new Set([
+  'synchronize', 'closed', 'converted_to_draft', 'ready_for_review', 'reopened',
+]);
 /** The pull_request actions that start an automatic review, and the trigger each sends. */
 const REVIEW_TRIGGERS: ReadonlyMap<string, AutomaticTrigger> = new Map([
   ['opened', 'opened'],
@@ -511,6 +526,29 @@ export function createDeliveryHandler(
     });
   }
 
+  // Request the check before routing so a slow or failed review enqueue
+  // cannot leave a stale label. An invoke failure does not block the review.
+  async function maybeSyncReadyLabel(eventType: string, payload: WebhookPayload, target: Target): Promise<void> {
+    if (!deps.syncReadyLabel) return;
+    const action = payload.action ?? '';
+    const prChanged = eventType === 'pull_request' && (READY_LABEL_PULL_ACTIONS.has(action)
+      || (action === 'edited' && payload.changes?.base));
+    // New state is synced by the writer. An edit or deletion can also be
+    // made through GitHub, including one that removes the state marker.
+    const appCommentChanged = eventType === 'issue_comment' && payload.issue?.pull_request
+      && (action === 'edited' || action === 'deleted') && isAppLogin(payload.comment?.user?.login, config.botLogin);
+    if (!prChanged && !appCommentChanged) return;
+    const prNumber = payload.pull_request?.number ?? payload.issue?.number;
+    if (typeof prNumber !== 'number') return;
+    const route = config.reviewRoutes.get(target.repo.toLowerCase());
+    if (!route?.readyLabel) return;
+    try {
+      await deps.syncReadyLabel({ installationId: target.installationId, repo: target.repo, prNumber });
+    } catch (err) {
+      console.error(`[ready-label] invoke failed repo=${target.repo} pr=${prNumber}`, err);
+    }
+  }
+
   async function dispatch(eventType: string, payload: WebhookPayload): Promise<Outcome> {
     if (eventType === 'ping') return { status: 200, body: { ok: true, ping: true } };
     if (eventType !== 'pull_request' && !FEEDBACK_EVENTS.has(eventType)) return skip(`event=${token(eventType)}`);
@@ -520,6 +558,7 @@ export function createDeliveryHandler(
     const installationId = payload.installation?.id ?? config.installationId;
     if (typeof installationId !== 'number') return fail(400, 'missing-installation');
     const target = { repo, installationId };
+    await maybeSyncReadyLabel(eventType, payload, target);
 
     if (eventType === 'pull_request') return pullRequest(payload, target);
 

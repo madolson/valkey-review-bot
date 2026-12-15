@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HEADS_PREFIX, HEADS_SUFFIX, STATE_MARKER, headsJson, lastLine } from './review-heads.js';
 import type { Octokit } from '@octokit/rest';
 import type { PrContext } from './workspace.js';
 
@@ -13,17 +14,19 @@ import type { PrContext } from './workspace.js';
  * the comment's shape identical across runs and models.
  */
 
-export const STATE_MARKER = '<!-- valkey-reviewer:state -->';
+export { STATE_MARKER } from './review-heads.js';
 
 /**
- * `text` with every STATE_MARKER removed, for model-written text the app
+ * Remove runtime state and heads markers from model-written text the app
  * posts as a comment, so that comment cannot pass for the state comment.
  * Repeats until none is left: removing one copy can join the text around
  * it into a new one.
  */
 export function stripStateMarker(text: string): string {
   let out = text;
-  while (out.includes(STATE_MARKER)) out = out.replaceAll(STATE_MARKER, '');
+  while (out.includes(STATE_MARKER) || out.includes(HEADS_PREFIX)) {
+    out = out.replaceAll(STATE_MARKER, '').replaceAll(HEADS_PREFIX, '');
+  }
   return out;
 }
 
@@ -164,9 +167,6 @@ export interface FullReview {
   readonly base: string | null;
 }
 
-const HEADS_PREFIX = '<!-- valkey-reviewer:heads ';
-const HEADS_SUFFIX = ' -->';
-
 /** True when the last full review covered `heads.head` against `heads.base`. */
 export function fullyReviewed(heads: ReviewHeads): boolean {
   return heads.fullReview !== null && heads.head.startsWith(heads.fullReview)
@@ -189,24 +189,9 @@ function headsLine(heads: ReviewHeads, state: ReviewState): string {
     full_review: heads.fullReview,
     full_review_base: heads.fullReviewBase,
     open_locations: [...new Set(open)],
+    status: state.status,
   }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   return `${HEADS_PREFIX}${json}${HEADS_SUFFIX}`;
-}
-
-function lastLine(body: string): string {
-  return body.trimEnd().split(/\r?\n/).pop() ?? '';
-}
-
-/** The JSON object a state comment's heads line holds, or null when that line is missing or malformed. */
-function headsJson(body: string): Record<string, unknown> | null {
-  const line = lastLine(body);
-  if (!line.startsWith(HEADS_PREFIX) || !line.endsWith(HEADS_SUFFIX)) return null;
-  try {
-    const value: unknown = JSON.parse(line.slice(HEADS_PREFIX.length, -HEADS_SUFFIX.length));
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The heads a state comment's last line records, or null when that line is missing or malformed. */
@@ -255,7 +240,7 @@ function coverageNote(heads: ReviewHeads): string {
 export function renderReviewState(state: ReviewState, heads: ReviewHeads, now: Date = new Date()): string {
   const open = state.findings.filter((f) => !f.resolved);
   const resolved = state.findings.filter((f) => f.resolved);
-  const lines: string[] = [STATE_MARKER, '### Review state', ''];
+  const lines: string[] = ['### Review state', ''];
 
   lines.push(state.status === 'ready_for_human_review'
     ? '**Ready for human review.**'
@@ -290,8 +275,7 @@ export function renderReviewState(state: ReviewState, heads: ReviewHeads, now: D
   const stamp = now.toISOString().slice(0, 16).replace('T', ' ');
   const headSha = heads.head;
   lines.push(`<sub>Updated for ${headSha.slice(0, 10)} at ${stamp} UTC${coverageNote(heads)}. The bot rewrites this comment on every review.</sub>`);
-  lines.push(headsLine(heads, state));
-  return lines.join('\n');
+  return [STATE_MARKER, stripStateMarker(lines.join('\n')), headsLine(heads, state)].join('\n');
 }
 
 /**

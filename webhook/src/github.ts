@@ -145,7 +145,7 @@ export interface GitHubResponse {
 }
 
 /** A REST call against api.github.com, authenticated as one installation. */
-export type GitHubApi = (method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown) => Promise<GitHubResponse>;
+export type GitHubApi = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<GitHubResponse>;
 
 /** The receiver has 30 seconds per delivery; no single GitHub call may use most of it. */
 const GITHUB_TIMEOUT_MS = 8_000;

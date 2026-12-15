@@ -77,6 +77,17 @@ test('githubApi tolerates an empty body', async () => {
   assert.deepEqual(await api('GET', 'x'), { status: 204, json: {} });
 });
 
+test('githubApi can DELETE', async () => {
+  const requests = [];
+  const api = githubApi('tok', async (url, init) => {
+    requests.push({ url, init });
+    return new Response(null, { status: 204 });
+  });
+  assert.deepEqual(await api('DELETE', 'repos/o/r/issues/1/labels/ready-for-human-review'), { status: 204, json: {} });
+  assert.equal(requests[0].init.method, 'DELETE');
+  assert.equal(requests[0].init.body, undefined);
+});
+
 test('fetchReviewComment returns the comment author, anchor and body', async () => {
   const api = async () => ({ status: 200, json: { body: 'b', user: { login: 'u' }, path: 'p.c', line: null, original_line: 3 } });
   assert.deepEqual(await fetchReviewComment(api, 'o/r', 1), { body: 'b', author: 'u', path: 'p.c', line: 3, originalLine: 3 });

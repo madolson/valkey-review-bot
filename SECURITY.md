@@ -13,8 +13,8 @@ review runtime is treated as running untrusted code. The one exception is
 away from it:
 
 - The GitHub App private key and webhook secret are stored in AWS Secrets
-  Manager. Only the webhook receiver, the token brokers and the thread
-  resolver can read them. The
+  Manager. Only the webhook receiver, the token brokers, the thread resolver and the ready-label
+  Lambda (when a route sets `readyLabel`) can read them. The
   receiver verifies deliveries and acts as the App for permission checks,
   acknowledgement comments and reading pull requests. Its installation tokens
   ask for `pull_requests: write`, `issues: read` and `metadata: read` only, so
@@ -45,10 +45,21 @@ away from it:
   which that pull request's own run then reads; because a thread with
   anyone else's reply is never resolved, it cannot use that to hide a
   person's reply. Resolving needs Contents (read and write) on the
-  App. Its private key, which the receiver, the brokers and the resolver
-  can read, can then mint `contents: write` tokens for every repository the
+  App. Its private key, which the receiver, the brokers, the thread resolver and the optional
+  ready-label Lambda can read, can then mint `contents: write` tokens for every repository the
   App is installed on. Without Contents on an installation, the threads
   stay open and reviews work as before.
+- When a route sets `readyLabel`, a separate ready-label Lambda mints its own
+  short-lived token with `pull_requests: write` and `metadata: read`, reconciles
+  one configured label on that pull request, and never returns a token.
+  Reviewer runtimes and the receiver invoke it with
+  `{ installation_id, repo, pr_number }` only. The label name and repository
+  allowlist come from the environment. `pull_requests: write` can add a label
+  that already exists; GitHub answers 403 when the label is not in the
+  repository, and the function logs that instead of creating it. The reviewer
+  token already has `pull_requests: write` for the repository under review, so
+  this function guards the automatic decision. It does not take away that
+  token's ability to set an existing label.
 - When the deployment proposes edits to the reviewers' built-in skill files,
   a separate skills-repo token broker gives the curator, and only the curator,
   a short-lived token for the bot's own repository, with `contents: write`,
@@ -115,6 +126,7 @@ away from it:
   - invoke on its own token broker, and on the thread resolver, which
     resolves the App's threads only on the pull request the run's grant
     names;
+  - invoke on the ready-label Lambda when a route sets `readyLabel`;
   - log writes to its own runtime log groups
     (`/aws/bedrock-agentcore/runtimes/<runtime name>-*`);
   - image pulls from the CDK bootstrap container-assets repository. ECR cannot

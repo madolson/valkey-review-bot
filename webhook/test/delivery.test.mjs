@@ -31,10 +31,11 @@ const ENV = {
   HAIKU_MODEL_ID: 'safety-model',
 };
 
-function setup({ env = {}, github = {}, store = fakeStore(), secrets = [SECRET], sendMessage, approve } = {}) {
+function setup({ env = {}, github = {}, store = fakeStore(), secrets = [SECRET], sendMessage, approve, syncReadyLabel } = {}) {
   const sent = [];
   const logs = [];
   const secretCalls = [];
+  const readyLabel = [];
   const api = fakeGitHub(github);
   const handler = createDeliveryHandler(loadReceiverConfig({ ...ENV, ...env }), {
     webhookSecret: async (refresh) => {
@@ -48,8 +49,11 @@ function setup({ env = {}, github = {}, store = fakeStore(), secrets = [SECRET],
     github: async () => api,
     approveInstruction: approve ?? (async () => ({ allow: true, reason: '' })),
     log: (line) => logs.push(line),
+    ...(syncReadyLabel !== undefined ? { syncReadyLabel } : {
+      syncReadyLabel: async (args) => { readyLabel.push(args); },
+    }),
   });
-  return { handler, sent, logs, secretCalls, store, api };
+  return { handler, sent, logs, secretCalls, store, api, readyLabel };
 }
 
 function delivery(eventType, payload, { secret = SECRET, base64 = false } = {}) {
@@ -923,6 +927,128 @@ test('an acknowledgement to the bot is not a summons', async () => {
   assert.equal(api.calls.length, 0);
 });
 
+const READY_ENV = {
+  REVIEW_ROUTE_MAP_JSON: JSON.stringify({
+    ...JSON.parse(ENV.REVIEW_ROUTE_MAP_JSON),
+    [REPO]: { ...JSON.parse(ENV.REVIEW_ROUTE_MAP_JSON)[REPO], readyLabel: 'ready-for-human-review' },
+    [GLIDE]: { ...JSON.parse(ENV.REVIEW_ROUTE_MAP_JSON)[GLIDE], readyLabel: 'ready-for-human-review' },
+  }),
+};
+
+test('synchronize still queues the review and reconciles the ready label', async () => {
+  const { handler, sent, readyLabel } = setup({ env: READY_ENV });
+  const resp = await handler(delivery('pull_request', push('bbb')));
+  assert.equal(body(resp).enqueued, `${REPO}#7#bbb#push`);
+  assert.equal(sent[0].queueUrl, 'q-valkey');
+  assert.deepEqual(readyLabel, [{ installationId: 42, repo: REPO, prNumber: 7 }]);
+});
+
+test('opened does not reconcile the ready label; closed, draft, ready_for_review and reopened do', async () => {
+  const { handler, readyLabel } = setup({ env: READY_ENV });
+  await handler(delivery('pull_request', prEvent('opened')));
+  assert.deepEqual(readyLabel, []);
+  await handler(delivery('pull_request', prEvent('closed')));
+  await handler(delivery('pull_request', prEvent('converted_to_draft')));
+  await handler(delivery('pull_request', prEvent('ready_for_review')));
+  await handler(delivery('pull_request', prEvent('reopened')));
+  assert.deepEqual(readyLabel, [
+    { installationId: 42, repo: REPO, prNumber: 7 },
+    { installationId: 42, repo: REPO, prNumber: 7 },
+    { installationId: 42, repo: REPO, prNumber: 7 },
+    { installationId: 42, repo: REPO, prNumber: 7 },
+  ]);
+});
+
+test('resolving or reopening a review thread leaves the label alone', async () => {
+  const { handler, sent, readyLabel } = setup({ env: READY_ENV });
+  for (const action of ['resolved', 'unresolved']) {
+    const resp = await handler(delivery('pull_request_review_thread', prEvent(action)));
+    assert.equal(resp.statusCode, 200);
+    assert.equal(body(resp).skipped, 'event=pull_request_review_thread');
+  }
+  assert.deepEqual(sent, []);
+  assert.deepEqual(readyLabel, []);
+});
+
+test('a failed ready-label invoke does not 500 the webhook', async () => {
+  const { handler, sent } = setup({
+    env: READY_ENV,
+    syncReadyLabel: async () => { throw new Error('lambda down'); },
+  });
+  const errors = [];
+  const original = console.error;
+  console.error = (...args) => { errors.push(String(args[0])); };
+  try {
+    const pushed = await handler(delivery('pull_request', push('bbb')));
+    assert.equal(pushed.statusCode, 200);
+    assert.equal(body(pushed).enqueued, `${REPO}#7#bbb#push`);
+    assert.equal(sent.length, 1);
+    assert.match(errors.join('\n'), /ready-label/);
+  } finally {
+    console.error = original;
+  }
+});
+
+test('review replies still reach the curator without triggering a label check', async () => {
+  const { handler, sent, readyLabel } = setup({ env: READY_ENV, github: parentBy(BOT) });
+  await handler(delivery('pull_request_review_comment', reviewReply()));
+  await handler(delivery('pull_request_review_comment', { ...reviewReply(), action: 'deleted' }));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(readyLabel, []);
+});
+
+test('a failed enqueue on synchronize still reconciles the ready label', async () => {
+  const { handler, readyLabel } = setup({
+    env: READY_ENV,
+    sendMessage: async () => { throw new Error('queue unavailable'); },
+  });
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const resp = await handler(delivery('pull_request', push('bbb')));
+    assert.equal(resp.statusCode, 500);
+    assert.deepEqual(body(resp), { error: 'internal' });
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(readyLabel, [{ installationId: 42, repo: REPO, prNumber: 7 }]);
+});
+
+test('synchronize reconciles the ready label before the enqueue', async () => {
+  const order = [];
+  const { handler } = setup({
+    env: READY_ENV,
+    sendMessage: async () => { order.push('enqueue'); throw new Error('queue unavailable'); },
+    syncReadyLabel: async () => { order.push('sync'); },
+  });
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const resp = await handler(delivery('pull_request', push('bbb')));
+    assert.equal(resp.statusCode, 500);
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(order, ['sync', 'enqueue']);
+});
+
+test('edits and deletions of App comments on a PR trigger a fresh check of the stored verdict', async () => {
+  const { handler, readyLabel } = setup({ env: READY_ENV });
+  const issue = { number: 7, pull_request: {}, user: { login: 'author' } };
+  const event = {
+    installation: { id: 42 }, repository: { full_name: REPO }, issue,
+    sender: { login: 'maintainer' }, comment: { id: 9, body: '', user: { login: BOT } },
+  };
+  for (const action of ['edited', 'deleted']) {
+    await handler(delivery('issue_comment', { ...event, action }));
+    await handler(delivery('issue_comment', { ...event, action, issue: { number: 7 } }));
+  }
+  for (const action of ['created', 'edited', 'deleted']) {
+    await handler(delivery('issue_comment', { ...event, action, comment: { body: 'I disagree.', user: { login: 'author' } } }));
+  }
+  assert.deepEqual(readyLabel, Array(2).fill({ installationId: 42, repo: REPO, prNumber: 7 }));
+});
+
 test('a summons on an unrouted repository is skipped', async () => {
   const { handler } = setup();
   const resp = await handler(delivery('issue_comment', {
@@ -984,4 +1110,17 @@ test('a base change follows the route gates of new commits', async () => {
   assert.equal(body(await handler(delivery('pull_request', retarget(at, {}, 'example-org/mention-only')))).skipped, 'mention-only-route=mention-only');
   assert.equal(body(await handler(delivery('pull_request', retarget(at, { user: { login: 'dependabot[bot]', type: 'Bot' } })))).skipped, 'bot-author=dependabot[bot]');
   assert.equal(sent.length, 0);
+});
+
+test('retargeting triggers a label check independently of submitted reviews', async () => {
+  const { handler, readyLabel } = setup({ env: READY_ENV });
+  await handler(delivery('pull_request', prEvent('edited')));
+  assert.equal(readyLabel.length, 0);
+  await handler(delivery('pull_request', retarget('2026-10-30T12:00:00Z')));
+  for (const action of ['submitted', 'edited', 'dismissed']) {
+    await handler(delivery('pull_request_review', {
+      ...prEvent(action), review: { id: 42, body: 'I disagree.', user: { login: 'author' } },
+    }));
+  }
+  assert.deepEqual(readyLabel, [{ installationId: 42, repo: REPO, prNumber: 7 }]);
 });

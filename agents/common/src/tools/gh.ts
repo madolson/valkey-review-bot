@@ -157,6 +157,11 @@ export interface GhToolsDeps {
    * gave the run. Without it, threads stay open.
    */
   readonly threadResolver?: ThreadResolver;
+  /**
+   * After a successful state write, invoke the ready-label Lambda.
+   * Failures are logged here and never fail the terminal call.
+   */
+  readonly syncReadyLabel?: () => Promise<void>;
 }
 
 /** Repositories gh_api_read may read: the PR's and the upstream the release branches come from. */
@@ -198,6 +203,14 @@ async function writeState(
 ): Promise<{ url: string | null; error: string | null; userId: number | null }> {
   try {
     const { url, userId } = await deps.stateWriter.write(renderReviewState(state, heads));
+    if (deps.syncReadyLabel) {
+      try {
+        await deps.syncReadyLabel();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[ready-label] invoke failed: ${msg}`);
+      }
+    }
     return { url, error: null, userId };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

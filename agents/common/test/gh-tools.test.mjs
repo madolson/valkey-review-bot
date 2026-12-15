@@ -27,11 +27,12 @@ const state = (overrides = {}) => ({
   ...overrides,
 });
 
-function harness({ createReview, stateWrite, statusComment, graphql, listReviews, reviewComments, resolve, noResolver, callLimitReached, ctx: ctxOverrides } = {}) {
+function harness({ createReview, stateWrite, syncReadyLabel, statusComment, graphql, listReviews, reviewComments, resolve, noResolver, callLimitReached, ctx: ctxOverrides } = {}) {
   const reviews = [];
   const stateBodies = [];
   const terminal = [];
   const resolveCalls = [];
+  const readyLabel = [];
   const deps = {
     ctx: { ...ctx, ...ctxOverrides },
     tokens: { get: async () => 'token' },
@@ -64,8 +65,9 @@ function harness({ createReview, stateWrite, statusComment, graphql, listReviews
     },
     statusComment,
     terminalGate: createTerminalGate((tool, result) => terminal.push({ tool, result })),
+    syncReadyLabel: syncReadyLabel ?? (async () => { readyLabel.push(true); }),
   };
-  return { post: buildPostReviewTool(deps), skip: buildSkipTool(deps), reviews, stateBodies, terminal, resolveCalls };
+  return { post: buildPostReviewTool(deps), skip: buildSkipTool(deps), reviews, stateBodies, terminal, readyLabel, resolveCalls };
 }
 
 const comment = { path: 'src/server.c', line: 10, body: 'This leaks `buf` when `read` fails.' };
@@ -249,6 +251,38 @@ test('the run loop can tell whether its terminal callback reached the tools', as
   const dropped = () => {};
   await assembleCommonTools(opts);
   assert.equal(isTerminalCallbackWired(dropped), false);
+});
+
+test('a successful state write invokes the ready-label Lambda', async () => {
+  const skip = harness();
+  await skip.skip.invoke({ reason: 'Nothing new.', state: state() });
+  assert.deepEqual(skip.readyLabel, [true]);
+
+  const post = harness();
+  await post.post.invoke({ body: '', comments: [comment], state: state() });
+  assert.deepEqual(post.readyLabel, [true]);
+});
+
+test('a failed state write does not invoke the ready-label Lambda', async () => {
+  const skip = harness({ stateWrite: failingStateWrite });
+  await skip.skip.invoke({ reason: 'Nothing new.', state: state() });
+  assert.deepEqual(skip.readyLabel, []);
+
+  const post = harness({ stateWrite: failingStateWrite });
+  await post.post.invoke({ body: '', comments: [comment], state: state() });
+  assert.deepEqual(post.readyLabel, []);
+});
+
+test('a failed ready-label invoke does not fail the review', async () => {
+  const h = harness({
+    syncReadyLabel: async () => { throw new Error('lambda down'); },
+  });
+  const raw = await h.skip.invoke({ reason: 'Nothing new.', state: state() });
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.state_comment_url, 'https://github.com/state');
+  assert.equal('state_comment_error' in parsed, false);
+  assert.equal(h.terminal.length, 1);
 });
 
 test('gh_api_read paths must name an allowed repository and endpoint', () => {
@@ -704,12 +738,12 @@ test('the state records the head and base a full review last covered', async () 
 
   const automatic = harness({ ctx: { headSha: HEAD, trigger: 'push', previousState } });
   await automatic.skip.invoke({ reason: 'r', state: state() });
-  assert.deepEqual(headsOf(automatic.stateBodies[0]), { head: HEAD, base: 'unstable', full_review: HEAD, full_review_base: 'unstable', open_locations: ['src/server.c:10'] });
+  assert.deepEqual(headsOf(automatic.stateBodies[0]), { head: HEAD, base: 'unstable', full_review: HEAD, full_review_base: 'unstable', open_locations: ['src/server.c:10'], status: 'needs_work' });
   assert.doesNotMatch(automatic.stateBodies[0], /partial/);
 
   const focused = harness({ ctx: { headSha: HEAD, trigger: null, previousState } });
   await focused.skip.invoke({ reason: 'r', state: state() });
-  assert.deepEqual(headsOf(focused.stateBodies[0]), { head: HEAD, base: 'unstable', full_review: OLD, full_review_base: 'unstable', open_locations: ['src/server.c:10'] });
+  assert.deepEqual(headsOf(focused.stateBodies[0]), { head: HEAD, base: 'unstable', full_review: OLD, full_review_base: 'unstable', open_locations: ['src/server.c:10'], status: 'needs_work' });
   assert.match(focused.stateBodies[0], /after a partial review; the last full review was at 1111111111\./);
 
   const summonedFull = harness({ ctx: { headSha: HEAD, trigger: null, previousState } });
@@ -718,7 +752,7 @@ test('the state records the head and base a full review last covered', async () 
 
   const first = harness({ ctx: { headSha: HEAD, trigger: null, previousState: null } });
   await first.skip.invoke({ reason: 'r', state: state(), full_review: false });
-  assert.deepEqual(headsOf(first.stateBodies[0]), { head: HEAD, base: 'unstable', full_review: null, full_review_base: null, open_locations: ['src/server.c:10'] });
+  assert.deepEqual(headsOf(first.stateBodies[0]), { head: HEAD, base: 'unstable', full_review: null, full_review_base: null, open_locations: ['src/server.c:10'], status: 'needs_work' });
   assert.match(first.stateBodies[0], /no full review has run yet/);
 });
 
@@ -726,12 +760,12 @@ test('a focused run after a new base does not pass for a full review against it'
   const previousState = headsComment({ head: HEAD, base: 'unstable', full_review: HEAD, full_review_base: 'unstable' });
   const h = harness({ ctx: { headSha: HEAD, baseRef: '9.0', trigger: null, previousState } });
   await h.skip.invoke({ reason: 'r', state: state() });
-  assert.deepEqual(headsOf(h.stateBodies[0]), { head: HEAD, base: '9.0', full_review: HEAD, full_review_base: 'unstable', open_locations: ['src/server.c:10'] });
+  assert.deepEqual(headsOf(h.stateBodies[0]), { head: HEAD, base: '9.0', full_review: HEAD, full_review_base: 'unstable', open_locations: ['src/server.c:10'], status: 'needs_work' });
   assert.match(h.stateBodies[0], /after a partial review; the last full review was at abcdef0123 against `unstable`\./);
 
   const automatic = harness({ ctx: { headSha: HEAD, baseRef: '9.0', trigger: 'base_changed', previousState } });
   await automatic.skip.invoke({ reason: 'r', state: state() });
-  assert.deepEqual(headsOf(automatic.stateBodies[0]), { head: HEAD, base: '9.0', full_review: HEAD, full_review_base: '9.0', open_locations: ['src/server.c:10'] });
+  assert.deepEqual(headsOf(automatic.stateBodies[0]), { head: HEAD, base: '9.0', full_review: HEAD, full_review_base: '9.0', open_locations: ['src/server.c:10'], status: 'needs_work' });
 });
 
 test('an automatic review the call limit stopped, or the model says it did not finish, is recorded as partial', async () => {
