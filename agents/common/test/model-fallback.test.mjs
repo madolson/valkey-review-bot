@@ -115,8 +115,8 @@ test('createCuratorModel builds each side from its own model id', async () => {
   const { BedrockModel } = await import('@strands-agents/sdk/models/bedrock');
   const { OpenAIModel } = await import('@strands-agents/sdk/models/openai');
   const base = { region: 'us-west-2', maxTokens: 1000, mantleRegion: 'us-east-1', reasoningEffort: 'medium' };
-  assert.ok(createCuratorModel({ ...base, modelId: 'us.anthropic.claude-opus-5-5', fallbackModelId: 'openai.gpt-6.1-sol' }) instanceof BedrockModel);
-  assert.ok(createCuratorModel({ ...base, modelId: 'openai.gpt-6.1-sol', fallbackModelId: 'us.anthropic.claude-opus-5-5' }) instanceof OpenAIModel);
+  assert.ok(createCuratorModel({ ...base, modelId: 'us.anthropic.claude-opus-5-5', fallbackModelId: 'openai.gpt-6.3-astra' }) instanceof BedrockModel);
+  assert.ok(createCuratorModel({ ...base, modelId: 'openai.gpt-6.3-astra', fallbackModelId: 'us.anthropic.claude-opus-5-5' }) instanceof OpenAIModel);
   // Bedrock-only deployments: both sides on Converse.
   assert.ok(createCuratorModel({ ...base, modelId: 'us.anthropic.claude-opus-5-5', fallbackModelId: 'us.anthropic.claude-haiku-5-5' }) instanceof BedrockModel);
 });

@@ -307,14 +307,14 @@ models.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `reviewer.primary` | `us.anthropic.claude-fable-5-2` | Reviewer model. |
-| `reviewer.fallback` | `openai.gpt-6.1-sol` | Used when a review is retried after the primary failed. |
+| `reviewer.fallback` | `openai.gpt-6.3-astra` | Used when a review is retried after the primary failed. |
 | `reviewer.effort` | `high` | Effort for both reviewer models. One of `low`, `medium`, `high`, `xhigh`, `max`. |
 | `curator.primary` | `us.anthropic.claude-fable-5-2` | Curator model. |
-| `curator.fallback` | `openai.gpt-6.1-sol` | Curator model after a primary failure. |
+| `curator.fallback` | `openai.gpt-6.3-astra` | Curator model after a primary failure. |
 | `curator.effort` | `medium` | Effort for `curator.primary`. |
 | `curator.fallbackEffort` | `high` | Effort for `curator.fallback`. |
 | `summarizer.primary` | `us.anthropic.claude-haiku-5-5` | Writes the one-line progress note in the status comment of a summoned review. |
-| `summarizer.fallback` | `openai.gpt-6.1-sol` | Used when the summarizer primary fails. |
+| `summarizer.fallback` | `openai.gpt-6.3-astra` | Used when the summarizer primary fails. |
 | `safetyGate` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Screens maintainer instructions in @mentions before a review is queued. Must be a Bedrock model; the receiver calls it through the Converse API. |
 | `profileRegions` | `["us-east-1", "us-east-2", "us-west-2"]` | Regions an inference profile may send a request to. Each gets a foundation-model grant. |
 | `mantleRegion` | `us-east-1` | Region the Mantle client calls. Required when any model is `openai.*`; may be `""` otherwise. |

@@ -181,7 +181,7 @@ export interface DeploymentConfig {
 }
 
 const DEFAULT_PRIMARY = 'us.anthropic.claude-fable-5-2';
-const DEFAULT_FALLBACK = 'openai.gpt-6.1-sol';
+const DEFAULT_FALLBACK = 'openai.gpt-6.3-astra';
 
 const ACCOUNT = /^\d{12}$/;
 const REGION = /^[a-z]{2}(-[a-z]+){1,2}-\d{1,2}$/;
