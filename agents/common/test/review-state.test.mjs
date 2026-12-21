@@ -4,7 +4,7 @@ import { z } from 'zod';
 import './support/ts-resolve.mjs';
 
 const {
-  createStateCommentWriter, locationKey, openFindingKeys, parseReviewHeads, previousFullReview, renderReviewState, reviewStateSchema,
+  AI_NOTICE, createStateCommentWriter, locationKey, openFindingKeys, parseReviewHeads, previousFullReview, renderReviewState, reviewStateSchema,
   STATE_MARKER, stripHeadsLine, stripStateMarker, validateReviewState,
 } = await import('../src/review-state.ts');
 
@@ -67,11 +67,12 @@ test('the schema the model sees drops a wrong finding instead of carrying it ove
   assert.ok(resolved.startsWith('true only if the finding is fixed at the current head'));
   assert.ok(resolved.includes('A finding shown to be wrong is not resolved: drop it from the list.'));
   assert.ok(properties.summary.description.endsWith('If you dropped an earlier finding as wrong, say why here.'));
+  assert.doesNotMatch(properties.status.description, /would approve/);
 });
 
 test('the rendered comment starts with the marker and lists open and resolved findings', () => {
   const body = renderReviewState(state(), full(), new Date('2026-10-01T12:34:56Z'));
-  assert.ok(body.startsWith(`${STATE_MARKER}\n### Review state`));
+  assert.ok(body.startsWith(`${STATE_MARKER}\n### Review state\n\n${AI_NOTICE}\n\n**Not ready for human review yet.**`));
   assert.match(body, /\*\*Not ready for human review yet\.\*\*/);
   assert.match(body, /\*\*Risk:\*\* Medium\. A leak on every failed read\./);
   assert.match(body, /\*\*Open findings \(1\)\*\*\n- `src\/server\.c:10` Leaks buf on error\./);
