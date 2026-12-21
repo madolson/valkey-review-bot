@@ -32,7 +32,7 @@ export function stripStateMarker(text: string): string {
 
 export const reviewStateSchema = z.object({
   status: z.enum(['needs_work', 'ready_for_human_review']).describe(
-    '"ready_for_human_review" only when you would approve this PR as it stands: no open blocking finding and no open direction concern. Otherwise "needs_work", which needs an open blocking finding or a `direction`: open minor findings alone are "ready_for_human_review".',
+    '"ready_for_human_review" only when no blocking finding and no direction concern is open. Otherwise "needs_work", which needs an open blocking finding or a `direction`: open minor findings alone are "ready_for_human_review".',
   ),
   summary: z.string().min(1).describe('One or two short, plain sentences on where the PR stands now. If you dropped an earlier finding as wrong, say why here.'),
   risk: z.enum(['low', 'medium', 'high']).describe('Risk of merging the PR as it stands at this head.'),
@@ -237,10 +237,13 @@ function coverageNote(heads: ReviewHeads): string {
   return ` after a partial review; the last full review was at ${heads.fullReview.slice(0, 10)}${against}`;
 }
 
+/** The first line under the heading: the reader is told the review is a model's, unchecked. */
+export const AI_NOTICE = 'This review is AI-generated and has not been checked by a human. It can be wrong.';
+
 export function renderReviewState(state: ReviewState, heads: ReviewHeads, now: Date = new Date()): string {
   const open = state.findings.filter((f) => !f.resolved);
   const resolved = state.findings.filter((f) => f.resolved);
-  const lines: string[] = ['### Review state', ''];
+  const lines: string[] = ['### Review state', '', AI_NOTICE, ''];
 
   lines.push(state.status === 'ready_for_human_review'
     ? '**Ready for human review.**'

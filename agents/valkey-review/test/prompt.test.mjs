@@ -117,3 +117,13 @@ test('the reviewer prompts share the mention and suppressed-skill text', () => {
   assert.equal(line(glide, '- **Status.**'), line(valkey, '- **Status.**'));
   assert.equal(line(bot, '- **Status.**') + ' A needed backport does not block.', line(valkey, '- **Status.**'));
 });
+
+test('the prompt casts the reviewer as an AI model, not a person', () => {
+  const prompt = readFileSync(new URL('../config/prompt.md', import.meta.url), 'utf8');
+  assert.ok(prompt.includes('You are an automated reviewer, an AI model,'));
+  assert.ok(prompt.includes('You are not a person and you have no opinions.'));
+  assert.ok(prompt.includes('No first person: no "I", "me", "my", "we", "us" or "our".'));
+  for (const phrase of ['human voice', 'human colleague', 'you would approve', 'senior code reviewer', 'senior contributor-reviewer']) {
+    assert.ok(!prompt.includes(phrase), phrase);
+  }
+});

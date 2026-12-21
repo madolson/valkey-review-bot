@@ -84,3 +84,13 @@ test('the prompt describes superseded skill pieces as the reviewer sees them', (
   assert.match(para, /matters for backports to older release lines and must not be applied to the current head of the default branch; there, use its replacement\./);
   assert.ok(prompt.indexOf(para) < prompt.indexOf('\nConfidence:\n'));
 });
+
+test('the prompt casts the reviewer as an AI model, not a person', () => {
+  const prompt = readFileSync(new URL('../config/prompt.md', import.meta.url), 'utf8');
+  assert.ok(prompt.includes('You are an automated reviewer, an AI model,'));
+  assert.ok(prompt.includes('You are not a person and you have no opinions.'));
+  assert.ok(prompt.includes('No first person: no "I", "me", "my", "we", "us" or "our".'));
+  for (const phrase of ['human voice', 'human colleague', 'you would approve', 'senior code reviewer', 'senior contributor-reviewer']) {
+    assert.ok(!prompt.includes(phrase), phrase);
+  }
+});
