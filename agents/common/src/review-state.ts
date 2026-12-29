@@ -237,7 +237,6 @@ function coverageNote(heads: ReviewHeads): string {
   return ` after a partial review; the last full review was at ${heads.fullReview.slice(0, 10)}${against}`;
 }
 
-/** The first line under the heading: the reader is told the review is a model's, unchecked. */
 export const AI_NOTICE = 'This review is AI-generated and has not been checked by a human. It can be wrong.';
 
 export function renderReviewState(state: ReviewState, heads: ReviewHeads, now: Date = new Date()): string {
