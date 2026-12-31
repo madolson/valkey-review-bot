@@ -646,10 +646,11 @@ describe('webhook', () => {
     });
     expect(env).not.toHaveProperty('INSTALLATION_ID');
     expect(env).not.toHaveProperty('KNOWN_BOT_LOGINS');
+    expect(env).not.toHaveProperty('REVIEWED_BOT_LOGINS');
 
     const custom = synth({
       ...fixture(),
-      github: { ...fixture().github, installationId: '42', knownBotLogins: ['one[bot]', 'two'] },
+      github: { ...fixture().github, installationId: '42', knownBotLogins: ['one[bot]', 'two'], reviewedBotLogins: ['ops[bot]', 'deps[bot]'] },
       dailyReviewBudget: 7,
       maxAutomaticReviewsPerPr: 20,
       pushReviewDelaySeconds: 0,
@@ -657,6 +658,7 @@ describe('webhook', () => {
     expect(functionEnv(custom.template(custom.stacks.webhook), 'ReceiverFn')).toMatchObject({
       INSTALLATION_ID: '42',
       KNOWN_BOT_LOGINS: 'one[bot],two',
+      REVIEWED_BOT_LOGINS: 'ops[bot],deps[bot]',
       DAILY_REVIEW_BUDGET: '7',
       MAX_AUTOMATIC_REVIEWS_PER_PR: '20',
       PUSH_REVIEW_DELAY_SECONDS: '0',

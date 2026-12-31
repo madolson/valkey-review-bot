@@ -53,6 +53,8 @@ export interface GitHubConfig {
   readonly installationId?: string;
   /** Replaces the receiver's built-in list of third-party bot logins. An empty list keeps the built-in one. */
   readonly knownBotLogins?: readonly string[];
+  /** Bot logins whose pull requests still get automatic reviews. */
+  readonly reviewedBotLogins?: readonly string[];
 }
 
 export type SkillsRegistries = Readonly<Record<ReviewerId | 'curator', string>>;
@@ -362,7 +364,7 @@ export function parseDeploymentConfig(raw: unknown, env: { readonly CDK_DEFAULT_
   }
   const partition = REGION.test(aws.region) ? partitionOf(aws.region) : 'aws';
 
-  const ghRaw = r.object(top.github, 'github', ['appId', 'botLogin', 'appSecretName', 'installationId', 'knownBotLogins']);
+  const ghRaw = r.object(top.github, 'github', ['appId', 'botLogin', 'appSecretName', 'installationId', 'knownBotLogins', 'reviewedBotLogins']);
   if (top.github === undefined) r.fail('github', 'is required');
   const botLogin = r.string(ghRaw.botLogin, 'github.botLogin', { pattern: LOGIN, hint: 'the App bot login, ending in [bot]' });
   if (botLogin && !botLogin.endsWith('[bot]')) r.fail('github.botLogin', `must end with [bot] (got ${JSON.stringify(botLogin)})`);
@@ -375,6 +377,9 @@ export function parseDeploymentConfig(raw: unknown, env: { readonly CDK_DEFAULT_
     }),
     ...(ghRaw.knownBotLogins === undefined ? {} : {
       knownBotLogins: r.strings(ghRaw.knownBotLogins, 'github.knownBotLogins', { pattern: LOGIN, hint: 'a GitHub login' }),
+    }),
+    ...(ghRaw.reviewedBotLogins === undefined ? {} : {
+      reviewedBotLogins: r.strings(ghRaw.reviewedBotLogins, 'github.reviewedBotLogins', { pattern: LOGIN, hint: 'a GitHub login' }),
     }),
   };
 

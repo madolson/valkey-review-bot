@@ -206,6 +206,19 @@ test('route gates: unrouted, mention-only, bot author, author allowlist, other a
   assert.equal(sent.length, 1);
 });
 
+test('a bot in REVIEWED_BOT_LOGINS gets automatic reviews and still passes the route gates', async () => {
+  const { handler, sent, store } = setup({ env: { REVIEWED_BOT_LOGINS: 'Ops-App[bot]' } });
+  const opsApp = { user: { login: 'ops-app[bot]', type: 'Bot' } };
+  const skipped = async (payload) => body(await handler(delivery('pull_request', payload))).skipped;
+  assert.equal(await skipped(prEvent('opened', { user: { login: 'dependabot[bot]', type: 'Bot' } })), 'bot-author=dependabot[bot]');
+  assert.equal(await skipped(prEvent('opened', opsApp, 'example-org/gated')), 'author-not-allowed=ops-app[bot]');
+  assert.equal(sent.length, 0);
+
+  assert.equal(body(await handler(delivery('pull_request', prEvent('opened', opsApp)))).enqueued, `${REPO}#7#abc123`);
+  await handler(delivery('pull_request', prEvent('closed', opsApp)));
+  assert.equal(store.autoReviews.get(`${REPO}#7`), 0, 'closing while the review waits gives its round back');
+});
+
 test('drafts: skipDrafts routes wait for ready_for_review, others ignore it', async () => {
   const { handler, sent } = setup();
   assert.equal(body(await handler(delivery('pull_request', prEvent('opened', { draft: true }, GLIDE)))).skipped, 'draft');

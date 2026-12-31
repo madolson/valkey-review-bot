@@ -55,7 +55,7 @@ export interface WebhookRoute extends RouteConfig {
 
 export interface WebhookStackProps extends cdk.StackProps {
   readonly githubAppSecret: secretsmanager.ISecret;
-  readonly github: Pick<GitHubConfig, 'botLogin' | 'installationId' | 'knownBotLogins'>;
+  readonly github: Pick<GitHubConfig, 'botLogin' | 'installationId' | 'knownBotLogins' | 'reviewedBotLogins'>;
   /** Review workers read it on redelivery to tell slow runs from dead ones. */
   readonly heartbeatTable: dynamodb.ITable;
   /** The reviewer runtimes' roles, by reviewer id: they may call the thread resolver. */
@@ -328,6 +328,7 @@ export class WebhookStack extends cdk.Stack {
         // The receiver treats any set value as the whole list, so an empty
         // list must leave the variable unset to keep the built-in logins.
         ...(github.knownBotLogins?.length ? { KNOWN_BOT_LOGINS: github.knownBotLogins.join(',') } : {}),
+        ...(github.reviewedBotLogins?.length ? { REVIEWED_BOT_LOGINS: github.reviewedBotLogins.join(',') } : {}),
         ...(props.readyLabelFunction ? { READY_LABEL_FUNCTION: props.readyLabelFunction.functionName } : {}),
       },
       projectRoot: webhookRoot,

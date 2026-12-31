@@ -27,7 +27,7 @@ What happens to a delivery:
   `edited` with a new base branch start an automatic review on a review route. On `skipDrafts` routes a draft is
   skipped, pushes to it included, and reviewed on `ready_for_review` instead;
   other routes ignore `ready_for_review`. In order:
-  1. the route gates: bot authors, `mentionOnly`, `skipDrafts` and the draft
+  1. the route gates: bot authors not in `REVIEWED_BOT_LOGINS`, `mentionOnly`, `skipDrafts` and the draft
      state, `authorAllowlist`;
   2. the idempotency key `repo#pr#head_sha`, with `#reopened`, `#ready` or
      `#push` appended for a reopen, `ready_for_review` and new commits, and
@@ -116,6 +116,7 @@ redelivered from the App's advanced settings.
 | `PUSH_REVIEW_DELAY_SECONDS` | `300` | SQS delay of a review of new commits or of a new base branch, from 0 to 900. Pushes and base changes during the delay join that review. |
 | `INSTALLATION_ID` | none | Used only when a delivery carries no `installation.id`. Without either the delivery is rejected. |
 | `KNOWN_BOT_LOGINS` | built-in list | Comma-separated logins never treated as maintainers. A non-empty value replaces the built-in list: `coderabbitai`, `coderabbitai[bot]`, `copilot`, `copilot[bot]`, `github-actions[bot]`, `dependabot[bot]`, `codecov[bot]`, `sonarcloud[bot]`, `deepsource-io-bot`, `sourcery-ai[bot]`. Users of type `Bot`, logins ending in `[bot]` and `BOT_LOGIN` always count as bots. |
+| `REVIEWED_BOT_LOGINS` | empty | Comma-separated bot logins whose pull requests still get automatic reviews. They stay bots for feedback and @mentions. |
 
 ## Invoker
 

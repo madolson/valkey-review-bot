@@ -197,6 +197,7 @@ ignored. Keys with a default may be left out.
 | `appSecretName` | required | Secrets Manager secret name (see step 4 above). |
 | `installationId` | none | Numeric installation ID. Only used when a webhook payload carries no installation. |
 | `knownBotLogins` | receiver's built-in list | Logins of other bots to ignore. See [Known bot logins](#known-bot-logins). |
+| `reviewedBotLogins` | `[]` | Bot logins whose pull requests still get automatic reviews. See [Known bot logins](#known-bot-logins). |
 
 #### Known bot logins
 
@@ -214,6 +215,13 @@ built-in logins you still want.
 Leave the key out, or set it to `[]`, to keep the built-in list. The
 variable is then not set at all, because the receiver would read an empty
 value as an empty list.
+
+Pull requests opened by a bot in `reviewedBotLogins`, for example
+`["valkeyrie-ops[bot]"]`, get automatic reviews like anyone else's, and
+still pass the route's other gates, `authorAllowlist` included. The bot
+is still a bot everywhere else: its comments are not feedback and its
+@mentions summon nothing. The stack passes the list as the
+comma-separated `REVIEWED_BOT_LOGINS` variable.
 
 ### `skillsRegistries`
 

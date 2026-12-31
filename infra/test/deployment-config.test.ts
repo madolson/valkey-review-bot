@@ -74,6 +74,7 @@ describe('defaults', () => {
     expect(config.pushReviewDelaySeconds).toBe(300);
     expect(config.github.installationId).toBeUndefined();
     expect(config.github.knownBotLogins).toBeUndefined();
+    expect(config.github.reviewedBotLogins).toBeUndefined();
     expect(config.routes[0]).toEqual({
       id: 'valkey-review', reviewer: 'valkey-review', repo: 'example-org/valkey',
       threadReplyReview: false, skipDrafts: false, mentionOnly: false, authorAllowlist: [],
@@ -188,6 +189,8 @@ describe('github', () => {
   test('known bot logins must be logins', () => {
     expect(problems(withChange((raw) => { raw.github.knownBotLogins = ['ok-bot[bot]', 'not a login']; })))
       .toContain('github.knownBotLogins[1]');
+    expect(problems(withChange((raw) => { raw.github.reviewedBotLogins = ['ok-bot[bot]', 'not a login']; })))
+      .toContain('github.reviewedBotLogins[1]');
   });
 });
 

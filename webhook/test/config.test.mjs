@@ -32,6 +32,7 @@ test('a minimal receiver environment gets the documented defaults', () => {
   assert.equal(config.curatorRoutes.size, 0);
   assert.equal(config.safetyModelId, 'safety-model');
   assert.deepEqual([...config.knownBotLogins], DEFAULT_KNOWN_BOT_LOGINS);
+  assert.equal(config.reviewedBotLogins.size, 0);
 });
 
 test('routes are keyed by lowercased repository and carry their route id', () => {
@@ -118,6 +119,13 @@ test('KNOWN_BOT_LOGINS replaces the built-in list; unset or empty keeps it', () 
   assert.deepEqual([...parseKnownBotLogins('')], DEFAULT_KNOWN_BOT_LOGINS);
   assert.deepEqual([...parseKnownBotLogins(' , ')], DEFAULT_KNOWN_BOT_LOGINS);
   assert.deepEqual([...parseKnownBotLogins(undefined)], DEFAULT_KNOWN_BOT_LOGINS);
+});
+
+test('REVIEWED_BOT_LOGINS is a lowercased list; unset or empty means none', () => {
+  const reviewed = (raw) => [...loadReceiverConfig({ ...base, REVIEWED_BOT_LOGINS: raw }).reviewedBotLogins];
+  assert.deepEqual(reviewed('Ops-App[bot], other ,'), ['ops-app[bot]', 'other']);
+  assert.deepEqual(reviewed(' , '), []);
+  assert.deepEqual(reviewed(undefined), []);
 });
 
 test('botMatcher recognizes bot users by type, suffix, this App and the list', () => {

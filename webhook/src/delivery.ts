@@ -1,4 +1,4 @@
-import { botMatcher, isAppLogin, type ReceiverConfig, type ReviewRoute } from './config.js';
+import { botMatcher, isAppLogin, type GitHubUser, type ReceiverConfig, type ReviewRoute } from './config.js';
 import { curatorEnvelope, extractFeedback } from './feedback.js';
 import { fetchReviewComment, type GitHubApi, type WebhookPayload } from './github.js';
 import { classifyCommentBody, isAuthorReplyOutsideBotThread } from './heuristics.js';
@@ -159,6 +159,9 @@ export function createDeliveryHandler(
   deps: DeliveryDeps,
 ): (event: ApiGatewayEvent) => Promise<ApiGatewayResponse> {
   const isBotAuthor = botMatcher(config.botLogin, config.knownBotLogins);
+  // A pull request by a bot gets automatic reviews only when the bot is listed.
+  const isSkippedBotAuthor = (user: GitHubUser | undefined): boolean =>
+    isBotAuthor(user) && !config.reviewedBotLogins.has((user?.login ?? '').toLowerCase());
   const log = deps.log ?? ((line: string) => console.log(line));
   const release = (key: string): Promise<void> => deps.store.release(key);
 
@@ -274,7 +277,7 @@ export function createDeliveryHandler(
     const pr = payload.pull_request;
     const prNumber = pr?.number;
     const headSha = pr?.head?.sha;
-    if (isBotAuthor(pr?.user) || typeof prNumber !== 'number' || !headSha) return outcome;
+    if (isSkippedBotAuthor(pr?.user) || typeof prNumber !== 'number' || !headSha) return outcome;
     // A merged pull request cannot be reopened.
     if (action === 'closed' && pr?.merged === true) return outcome;
     const route = config.reviewRoutes.get(repo.toLowerCase());
@@ -308,9 +311,10 @@ export function createDeliveryHandler(
       : REVIEW_TRIGGERS.get(action);
     if (!trigger) return skip(`action=${action}`);
 
-    // Dependency bumps and other automated PRs are not reviewed.
+    // Dependency bumps and other automated PRs are not reviewed, unless
+    // the bot is in REVIEWED_BOT_LOGINS.
     const pr = payload.pull_request;
-    if (isBotAuthor(pr?.user)) return skip(`bot-author=${token(pr?.user?.login)}`);
+    if (isSkippedBotAuthor(pr?.user)) return skip(`bot-author=${token(pr?.user?.login)}`);
 
     const prNumber = pr?.number;
     const headSha = pr?.head?.sha;

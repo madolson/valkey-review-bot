@@ -75,6 +75,11 @@ export interface ReceiverConfig {
   readonly botLogin: string;
   /** Lowercased. */
   readonly knownBotLogins: ReadonlySet<string>;
+  /**
+   * Lowercased bot logins whose pull requests still get automatic reviews.
+   * Their comments stay out of feedback and their @mentions summon nothing.
+   */
+  readonly reviewedBotLogins: ReadonlySet<string>;
   /** Used only when a delivery carries no installation id. */
   readonly installationId?: number;
   /** Bedrock model that screens @mention instructions. */
@@ -208,6 +213,11 @@ export function parseKnownBotLogins(raw: string | undefined): Set<string> {
   return new Set(listed.length > 0 ? listed : DEFAULT_KNOWN_BOT_LOGINS);
 }
 
+/** Comma-separated logins. Unset or empty means none. */
+function parseReviewedBotLogins(raw: string | undefined): Set<string> {
+  return new Set((raw ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+}
+
 export function loadReceiverConfig(env: Env): ReceiverConfig {
   const installationId = env.INSTALLATION_ID?.trim();
   if (installationId && !/^[1-9]\d*$/.test(installationId)) {
@@ -221,6 +231,7 @@ export function loadReceiverConfig(env: Env): ReceiverConfig {
     curatorQueueUrl: env.CURATOR_QUEUE_URL?.trim() ?? '',
     botLogin: required(env, 'BOT_LOGIN'),
     knownBotLogins: parseKnownBotLogins(env.KNOWN_BOT_LOGINS),
+    reviewedBotLogins: parseReviewedBotLogins(env.REVIEWED_BOT_LOGINS),
     ...(installationId ? { installationId: Number(installationId) } : {}),
     safetyModelId: required(env, 'HAIKU_MODEL_ID'),
     dailyReviewBudget: integer(env, 'DAILY_REVIEW_BUDGET', DEFAULT_DAILY_REVIEW_BUDGET, 0),

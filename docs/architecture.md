@@ -203,7 +203,7 @@ authors and feedback authors.
 In order (`pullRequest`):
 
 1. The action is one of the five above.
-2. The pull request author is not a bot.
+2. The pull request author is not a bot, or is a bot in `REVIEWED_BOT_LOGINS`.
 3. The repository has a review route (case-insensitive).
 4. The route is not `mentionOnly`.
 5. Drafts: on `skipDrafts` routes a draft is skipped when opened, pushed to
