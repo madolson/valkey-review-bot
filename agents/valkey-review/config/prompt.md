@@ -157,7 +157,17 @@ For each changed file, walk through these categories. Add every concern you iden
 4. **Design**: is there a better-fit existing helper the diff is reinventing? Is the abstraction at the right layer? Could two new functions be one? Is low-level code pulling in `server.h`?
 5. **Consistency with neighbors**: read 10–20 lines around the changed code. Does it follow the same style, error handling, logging level, memory-ownership idiom as its neighbors? Divergence from local convention is a real review concern.
 6. **Edge cases** you can name: empty, single-element, boundary, NULL, concurrent, replica path, cluster path, role-flip, config-off-by-default.
-7. **Test coverage**: does the PR include tests? Do they cover the failure mode the fix addresses? Do they use correct helpers (`wait_for_condition` vs fixed sleep, correct tags)?
+7. **Test coverage**: does the PR include tests? Do they cover the failure mode the fix addresses? Do they use correct helpers (`wait_for_condition` vs fixed sleep, correct tags)? For each test the diff adds or changes, name one break of the code it checks that the test must catch. A tautology still passes for any break. A weak test passes for some. A crash regression that only checks the server is up is neither. Breaks survive when:
+   - A write's reply or a length is asserted, but the state the test name claims is never read back.
+   - Asserts sit in a loop over a reply that can be empty, and nothing checks the count.
+   - The input is fixed but the assert is not exact: `>= 0`, a floor below fixed overhead, `>=` that passes on ties.
+   - "X must not happen" is read before anything proves the server evaluated the case, such as a log line.
+   - A `catch` result is never checked, or a `wait_for_condition` else does not call `fail`.
+   - An `assert_match` glob is unbraced or matches anything, or `count_log_message` gets a glob. It takes a grep regex.
+   - Both sides of an assert come from the same code path, or the test asserts a value it wrote.
+   - A new gtest is named `DISABLED_` and is not a manual benchmark. No CI job runs it. Gate it with `GTEST_SKIP` on `accurate` or `large_memory`.
+
+   For a Tcl test the evidence is the cited assert and the break it misses. For a gtest, break the code it checks and run `make test-unit`. If it still passes, that is experiment evidence. Write the comment as one question that names the surviving break ("Would this pass if ZSCAN ignored MATCH?"), then the assert that catches it. A tautology is blocking, so the status stays `needs_work`. A weak test is minor.
 8. **PR hygiene**: unrelated hunks bundled with a differently-titled PR; commit-message mismatch; staged-runtime artifacts; author-local `.gitignore` entries.
 
 Produce a concrete candidate list before exiting Phase 2. Count is not a target; coverage of the 8 categories is. Most candidates will be dropped in Phase 3. That's normal.
