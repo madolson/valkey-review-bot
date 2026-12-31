@@ -163,6 +163,13 @@ follow it. The points below are the short form.
   when it is not and 1 on error. The `upstream:` line of its output names the ref. It
   needs Node 24 or later and git, and no credentials.
 
+The reviewed repository can add its own rules in `.github/review-rules/*.md`. Each file
+may start with front matter whose `applyTo` lists globs, as a YAML list or one
+comma-separated string. A review appends every file whose globs match a changed file,
+and every file with no `applyTo`, to its system prompt (`loadReviewRules` in
+`agents/common/src/review-rules.ts`). The files are read at the PR's base commit, so a
+PR cannot change its own rules, and a PR into a release branch reads that branch's.
+
 ## 5. Repository wiring
 
 Each of these lists the agents or reviewer ids by hand:

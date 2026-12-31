@@ -10,6 +10,7 @@ import { createHeartbeat } from './heartbeat.js';
 import { prepareWorkspace, renderPrOverview, type PrContext } from './workspace.js';
 import { labelSuppressedPieces, loadGraduatedSkills, renderGraduatedSkills } from './graduated-skills.js';
 import { createStatusComment, type StatusComment } from './status-comment.js';
+import { loadReviewRules, withReviewRules } from './review-rules.js';
 import { ModelCallLimit, ReviewConversationManager, StreamStallRetryStrategy, textDelta } from './agent-loop.js';
 import { createConverseModel, createMantleModel, isMantleModel } from './models.js';
 import { isTerminalCallbackWired, isThreadResolverWired, type TerminalToolName } from './tools/gh.js';
@@ -105,6 +106,7 @@ export interface RunDeps {
   readonly createOctokit: typeof createOctokit;
   readonly prepareWorkspace: typeof prepareWorkspace;
   readonly loadGraduatedSkills: typeof loadGraduatedSkills;
+  readonly loadReviewRules: typeof loadReviewRules;
   readonly createStatusComment: typeof createStatusComment;
   /** Builds the fire-and-forget ready-label invoke. Tests replace it. */
   readonly createReadyLabelInvoker: typeof createReadyLabelInvoker;
@@ -124,13 +126,14 @@ const DEFAULT_DEPS: RunDeps = {
   createOctokit,
   prepareWorkspace,
   loadGraduatedSkills,
+  loadReviewRules,
   createStatusComment,
   createReadyLabelInvoker,
 };
 
 export interface ReviewHandlerOpts {
   readonly env: AgentEnv;
-  /** Reviewer prompt plus the baked-in skill; graduated skills are appended per run. */
+  /** Reviewer prompt plus the baked-in skill; graduated skills and the repository's review rules are appended per run. */
   readonly systemPrompt: string;
   readonly assembleTools: AssembleTools;
   readonly deps?: Partial<RunDeps>;
@@ -319,6 +322,12 @@ export function createReviewHandler(opts: ReviewHandlerOpts): (payload: Payload)
         if (grads.length > 0) systemPrompt = `${opts.systemPrompt}\n\n${renderGraduatedSkills(grads)}`;
         yield { event: 'status', data: { phase: 'graduated_skills_loaded', count: grads.length } };
       }
+
+      // The reviewed repository's own rules, read at the base commit so
+      // the PR under review cannot change them.
+      const rules = await deps.loadReviewRules({ cwd: ctx.workspacePath, baseSha: ctx.baseSha, fileList: ctx.fileList });
+      systemPrompt = withReviewRules(systemPrompt, rules);
+      yield { event: 'status', data: { phase: 'review_rules_loaded', paths: rules.map((r) => r.path) } };
 
       yield { event: 'status', data: { phase: 'tools' } };
       const syncReadyLabel = env.readyLabelFunction

@@ -543,3 +543,38 @@ test('the ready-label invoker is passed to the tools only when the function is c
   await consume(unconfigured(payload), (f) => f.event === 'status' && f.data.phase === 'review');
   assert.equal(absent, undefined);
 });
+
+test('the review rules the repository keeps at the base commit are appended to the system prompt', async (t) => {
+  recordHeartbeats(t);
+  const model = new ScriptedModel([skipTurn, textTurn('Done.')]);
+  const systemPrompts = [];
+  const stream = model.stream.bind(model);
+  model.stream = (messages, options) => { systemPrompts.push(options?.systemPrompt); return stream(messages, options); };
+  let asked;
+  const handler = createReviewHandler({
+    env,
+    systemPrompt: 'You review pull requests.',
+    assembleTools: async ({ onTerminal, ctx: prCtx, octokit, tokens }) => [noop, buildSkipTool({
+      ctx: prCtx, octokit, tokens,
+      stateWriter: { write: async () => ({ id: 1, url: 'https://github.com/state' }) },
+      terminalGate: createTerminalGate(onTerminal),
+    })],
+    deps: {
+      createModel: () => model,
+      createTokenSource: () => ({ get: async () => 'token' }),
+      createOctokit: () => ({}),
+      prepareWorkspace: async () => ctx,
+      loadGraduatedSkills: async () => [],
+      loadReviewRules: async (opts) => {
+        asked = opts;
+        return [{ path: '.github/review-rules/tests.md', body: 'Flag tests that cannot fail.' }];
+      },
+      createStatusComment: () => { throw new Error('only mention runs have a status comment'); },
+    },
+  });
+  const frames = await consume(handler(payload));
+  assert.deepEqual(asked, { cwd: ctx.workspacePath, baseSha: ctx.baseSha, fileList: ctx.fileList });
+  assert.deepEqual(frames.find((f) => f.data?.phase === 'review_rules_loaded')?.data,
+    { phase: 'review_rules_loaded', paths: ['.github/review-rules/tests.md'] });
+  assert.match(systemPrompts[0], /^You review pull requests\.\n[\s\S]*\nSource: `\.github\/review-rules\/tests\.md`\n\nFlag tests that cannot fail\.\n$/);
+});

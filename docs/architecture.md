@@ -488,7 +488,8 @@ OpenAI-compatible endpoint in `MANTLE_REGION` (`createMantleModel` in
 (`createConverseModel`). Both get `REASONING_EFFORT` and `MAX_TOKENS`. The run
 then writes its first heartbeat, gets a token (failing at once if the broker
 refuses), opens the status comment on @mention runs, prepares the workspace,
-loads graduated skills, assembles the tools and starts the loop.
+loads graduated skills and the repository's review rules, assembles the
+tools and starts the loop.
 
 ### Workspace preparation
 
