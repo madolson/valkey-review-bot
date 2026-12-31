@@ -53,6 +53,7 @@ test('a wrong finding is dropped, not resolved, by one rule in the prompt and th
   const prompt = readFileSync(new URL('../config/prompt.md', import.meta.url), 'utf8');
   const disputed = prompt.split('\n').find((l) => l.startsWith('  - **Finding disputed.**'));
   assert.ok(disputed?.includes('withdraw the finding: drop it from `state` and give the reason in `summary`. Do not mark it resolved, which means fixed at the current head.'));
+  assert.ok(disputed.includes('write "This finding was wrong:" and the reason'));
   const carryOver = prompt.split('\n').find((l) => l.startsWith('- **Carry over.**'));
   assert.ok(carryOver?.includes('Mark one resolved only when it is fixed at the current head, after checking it there. Drop an earlier finding only if it is shown to be wrong, and give the reason in `summary`.'));
   // Every line that carries earlier findings over names the exception.
@@ -87,7 +88,7 @@ test('the prompt describes superseded skill pieces as the reviewer sees them', (
 
 // Reads the other reviewers' prompts too, so it needs the whole repository
 // checked out, as CI has it; the reviewer images do not run tests.
-test('the reviewer prompts share the mention and suppressed-skill text', () => {
+test('the reviewer prompts share the mention, suppressed-skill and voice text', () => {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
   const valkey = read('../config/prompt.md');
   const glide = read('../../valkey-glide-review/config/prompt.md');
@@ -116,14 +117,22 @@ test('the reviewer prompts share the mention and suppressed-skill text', () => {
   );
   assert.equal(line(glide, '- **Status.**'), line(valkey, '- **Status.**'));
   assert.equal(line(bot, '- **Status.**') + ' A needed backport does not block.', line(valkey, '- **Status.**'));
-});
-
-test('the prompt casts the reviewer as an AI model, not a person', () => {
-  const prompt = readFileSync(new URL('../config/prompt.md', import.meta.url), 'utf8');
-  assert.ok(prompt.includes('You are an automated reviewer, an AI model,'));
-  assert.ok(prompt.includes('You are not a person and you have no opinions.'));
-  assert.ok(prompt.includes('No first person: no "I", "me", "my", "we", "us" or "our".'));
-  for (const phrase of ['human voice', 'human colleague', 'you would approve', 'senior code reviewer', 'senior contributor-reviewer']) {
-    assert.ok(!prompt.includes(phrase), phrase);
+  // The reviewer speaks as an AI model, not a person, in every prompt.
+  const voice = [
+    'You are not a person and you have no opinions.',
+    '1. Write the body as an automated reviewer',
+    '   - No first person:',
+    '   - No opinions or verdicts on the work:',
+    '   - State facts a maintainer can check:',
+    '   Use plain words',
+  ];
+  for (const prefix of voice) assert.ok(line(valkey, prefix), prefix);
+  assert.ok(line(valkey, voice[2]).includes('no "I", "me", "my", "we", "us" or "our".'));
+  for (const prompt of [valkey, glide, bot, admin]) {
+    assert.ok(prompt.includes('You are an automated reviewer, an AI model,'));
+    for (const prefix of voice) assert.equal(line(prompt, prefix), line(valkey, prefix), prefix);
+    for (const phrase of ['human voice', 'human colleague', 'you would approve', 'senior code reviewer', 'senior contributor-reviewer', '"I confirmed this by testing it"']) {
+      assert.ok(!prompt.includes(phrase), phrase);
+    }
   }
 });
